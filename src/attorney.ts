@@ -268,6 +268,10 @@ function validateGroupConfig (config: any) {
   assert(!('tier' in config.group) || (typeof config.group.tier === 'string' && config.group.tier.length > 0), 'group.tier must be a non-empty string if provided')
 }
 
+function validateFlowOptions (options: types.FlowOptions) {
+  assert(options.cancelOnParentFailure === undefined || typeof options.cancelOnParentFailure === 'boolean', 'cancelOnParentFailure must be a boolean')
+}
+
 function validateFlowJobs (jobs: types.FlowJob[]) {
   assert(Array.isArray(jobs), 'flow requires an array of jobs')
   assert(jobs.length >= 2, 'flow requires at least 2 jobs')
@@ -984,6 +988,7 @@ export {
   pinZonelessDateTime,
   POLICY,
   validateFlowJobs,
+  validateFlowOptions,
   validateGroupConfig,
   validateQueueArgs
 }

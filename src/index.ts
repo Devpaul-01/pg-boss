@@ -487,7 +487,7 @@ export class PgBoss extends EventEmitter<types.PgBossEventMap> {
     return this.#manager.insert(name, jobs, options)
   }
 
-  flow (jobs: types.FlowJob[], options?: types.ConnectionOptions): Promise<Record<string, string>> {
+  flow (jobs: types.FlowJob[], options?: types.FlowOptions): Promise<Record<string, string>> {
     return this.#manager.flow(jobs, options)
   }
 

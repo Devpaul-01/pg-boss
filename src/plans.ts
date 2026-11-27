@@ -5323,13 +5323,14 @@ export function getJobById (schema: string, table: string) {
 // concatenated into a flow batch; omit it to get the parameterized ($1) form.
 export function insertDependencies (schema: string, deps?: unknown[]) {
   const sql = `
-    INSERT INTO ${schema}.job_dependency (child_name, child_id, parent_name, parent_id)
-    SELECT child_name, child_id, parent_name, parent_id
+    INSERT INTO ${schema}.job_dependency (child_name, child_id, parent_name, parent_id, cancel_on_failure)
+    SELECT child_name, child_id, parent_name, parent_id, cancel_on_failure
     FROM json_to_recordset($1::text::json) AS x (
       child_name text,
       child_id uuid,
       parent_name text,
-      parent_id uuid
+      parent_id uuid,
+      cancel_on_failure boolean
     )
     ON CONFLICT DO NOTHING
   `

@@ -845,6 +845,15 @@ export interface ConnectionOptions {
   db?: IDatabase;
 }
 
+export interface FlowOptions extends ConnectionOptions {
+  /**
+   * Cancels a blocked job when a job it depends on fails or is cancelled. Defaults to false, which
+   * leaves the job blocked.
+   * @see https://pgboss.io/api/flows
+   */
+  cancelOnParentFailure?: boolean;
+}
+
 /**
  * A job to settle, as `fetch()` or `work()` returned it, or just its `id` and `retryCount`. Passed in
  * place of an id, it limits the call to the attempt that was fetched: once the job has been retried,

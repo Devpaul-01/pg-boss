@@ -2419,8 +2419,9 @@ class Manager extends EventEmitter implements types.EventsMixin {
     return null
   }
 
-  async flow (jobs: types.FlowJob[], options: types.ConnectionOptions = {}): Promise<Record<string, string>> {
+  async flow (jobs: types.FlowJob[], options: types.FlowOptions = {}): Promise<Record<string, string>> {
     Attorney.validateFlowJobs(jobs)
+    Attorney.validateFlowOptions(options)
 
     const queues = new Set(jobs.map(job => job.name))
     const destination = queues.size === 1 ? jobs[0].name : null
@@ -2428,7 +2429,7 @@ class Manager extends EventEmitter implements types.EventsMixin {
     return this.#telemetry.send('flow', destination, jobs.length, carrier => this.#flow(jobs, options, carrier), refToId => Object.values(refToId))
   }
 
-  async #flow (jobs: types.FlowJob[], options: types.ConnectionOptions, traceContext: TraceCarrier | null): Promise<Record<string, string>> {
+  async #flow (jobs: types.FlowJob[], options: types.FlowOptions, traceContext: TraceCarrier | null): Promise<Record<string, string>> {
     // validate and normalize each job's options the same way send()/insert() do
     const flowJobs = jobs.map(job => ({
       ...job,
@@ -2443,7 +2444,7 @@ class Manager extends EventEmitter implements types.EventsMixin {
     const refToJob = new Map(flowJobs.map(job => [job.ref, job]))
     const dependencyCountByRef = new Map<string, number>()
     const parentRefs = new Set<string>()
-    const depRows: { child_name: string, child_id: string, parent_name: string, parent_id: string }[] = []
+    const depRows: { child_name: string, child_id: string, parent_name: string, parent_id: string, cancel_on_failure: boolean }[] = []
 
     for (const job of flowJobs) {
       const dependsOn = [...new Set(job.dependsOn ?? [])]
@@ -2456,7 +2457,8 @@ class Manager extends EventEmitter implements types.EventsMixin {
           child_name: job.name,
           child_id: refToId[job.ref],
           parent_name: parentJob.name,
-          parent_id: refToId[depRef]
+          parent_id: refToId[depRef],
+          cancel_on_failure: options.cancelOnParentFailure === true
         })
       }
     }
