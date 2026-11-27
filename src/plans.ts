@@ -228,6 +228,7 @@ export function create (schema: string, version: number, options?: CreateOptions
 
     createTableJobDependency(schema),
     createIndexJobDependencyParent(schema),
+    createIndexJobDependencyCancel(schema),
 
     createTableInstance(schema),
 
@@ -260,7 +261,7 @@ function createInline (schema: string, version: number, options: { createSchema?
     ]),
     inlineIntoCreateTable(createTableWarning(schema), [createIndexWarning(schema)]),
     inlineIntoCreateTable(createTableQueueStats(schema, true), [createIndexQueueStats(schema, options.noCovering), createIndexQueueStatsRetention(schema)]),
-    inlineIntoCreateTable(createTableJobDependency(schema), [createIndexJobDependencyParent(schema)]),
+    inlineIntoCreateTable(createTableJobDependency(schema), [createIndexJobDependencyParent(schema), createIndexJobDependencyCancel(schema)]),
     createTableInstance(schema),
 
     createQueueFunction(schema, true),
@@ -563,6 +564,7 @@ export function createTableJobDependency (schema: string) {
       child_id uuid NOT NULL,
       parent_name text NOT NULL,
       parent_id uuid NOT NULL,
+      cancel_on_failure boolean NOT NULL DEFAULT false,
       PRIMARY KEY (child_name, child_id, parent_name, parent_id)
     )
   `
@@ -813,6 +815,12 @@ export function instanceExists (schema: string) {
 
 export function createIndexJobDependencyParent (schema: string) {
   return `CREATE INDEX IF NOT EXISTS job_dep_parent_idx ON ${schema}.job_dependency (parent_name, parent_id)`
+}
+
+// Finds the dependencies that ask for the child to be cancelled when the parent fails or is
+// cancelled. Partial on the flag, so a database that never sets it carries the index empty.
+export function createIndexJobDependencyCancel (schema: string) {
+  return `CREATE INDEX IF NOT EXISTS job_dep_cancel_idx ON ${schema}.job_dependency (parent_name, parent_id) WHERE cancel_on_failure`
 }
 
 /* eslint-disable no-restricted-syntax -- column defaults stay on the real clock: every pg-boss write names its timestamps through job_now() */

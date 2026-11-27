@@ -727,8 +727,11 @@ describe('migration', function () {
 
     const queued = await contractor.detectDrift()
     expect(queued.building.map(index => index.name)).toEqual(expect.arrayContaining(
-      newestAsyncMigration(ctx.schema).async!.map(cmd => bamCommandIndexName(typeof cmd === 'string' ? cmd : cmd.command)).filter(Boolean)
-        .map(name => isCockroachDb ? name : name!.replace(/^job_/, 'job_common_'))
+      newestAsyncMigration(ctx.schema).async!.map(cmd => {
+        const name = bamCommandIndexName(typeof cmd === 'string' ? cmd : cmd.command)
+        const onJobTable = typeof cmd === 'string' || !cmd.table || cmd.table === 'job'
+        return name && !isCockroachDb && onJobTable ? name.replace(/^job_/, 'job_common_') : name
+      }).filter(Boolean)
     ))
 
     const boss = ctx.boss = await start({ ...ctx.bossConfig, noDefault: true })

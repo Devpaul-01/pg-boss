@@ -2433,6 +2433,26 @@ AS $function$
       uninstall: [
         `ALTER TABLE ${schema}.queue DROP COLUMN paused_on`
       ]
+    },
+    {
+      release: '12.41.0',
+      version: 49,
+      previous: 48,
+      install: [
+        `ALTER TABLE ${schema}.job_dependency ADD COLUMN IF NOT EXISTS cancel_on_failure boolean NOT NULL DEFAULT false`
+      ],
+      // job_dependency is one plain table with or without partitioning, so the build is pinned to it.
+      async: [
+        {
+          name: 'dependency_cancel_index_build',
+          table: 'job_dependency',
+          command: `CREATE INDEX CONCURRENTLY IF NOT EXISTS job_dep_cancel_idx ON ${schema}.job_dependency (parent_name, parent_id) WHERE cancel_on_failure`
+        }
+      ],
+      uninstall: [
+        `DROP INDEX IF EXISTS ${schema}.job_dep_cancel_idx`,
+        `ALTER TABLE ${schema}.job_dependency DROP COLUMN cancel_on_failure`
+      ]
     }
   ]
 }
