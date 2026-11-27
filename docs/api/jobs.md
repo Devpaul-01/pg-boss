@@ -416,7 +416,17 @@ const flow = await boss.flow([
 const loadJobId = flow.load
 ```
 
-Dependent jobs are created in a `blocked` state and won't be eligible for fetching until all parent jobs have completed. If a parent job fails or is cancelled, the child remains blocked. You can explicitly `cancel` or `fail` the blocked child if needed.
+Dependent jobs are created in a `blocked` state and won't be eligible for fetching until all parent jobs have completed. By default, a child stays blocked when a parent fails or is cancelled. You can `cancel` or `fail` the blocked child yourself.
+
+Set `cancelOnParentFailure` in `options` to have pg-boss cancel the blocked child instead.
+
+```ts
+interface FlowOptions extends ConnectionOptions {
+  cancelOnParentFailure?: boolean; // default false
+}
+```
+
+The option applies to every dependency in the flow. The background resolver cancels each blocked child whose parent has failed permanently or been cancelled. A parent that is waiting for a retry has not failed. A cancelled child cancels its own dependents in the same pass. The cancelled child stays blocked, and if you `resume()` it, it waits for its parents again. The option does not apply a second time to the dependencies it already handled.
 
 When a dependent job uses `startAfter`, both conditions must be met: all dependencies completed and `startAfter` has passed. When its last dependency is resolved, a dependent job's `startAfter` moves up to that moment unless it is already later, so it reads as the time the job could first run, and its wait in [`getQueueStats()`](./queues.md#getqueuestats-name-options) counts from then.
 
@@ -424,7 +434,7 @@ Unblocking happens off the completion hot path: a background resolver wakes shor
 
 ### `resolveFlow()`
 
-Forces an immediate flow-resolution pass instead of waiting for the next background cycle, unblocking dependents of any parents that have completed. Returns a promise that resolves when the pass finishes. Useful for deterministic tests, or when you have disabled `supervise` and drive maintenance yourself.
+Forces an immediate flow-resolution pass instead of waiting for the next background cycle, unblocking dependents of any parents that have completed. It also cancels the dependents of parents that have failed or been cancelled, for a flow sent with `cancelOnParentFailure`. Returns a promise that resolves when the pass finishes. Useful for deterministic tests, or when you have disabled `supervise` and drive maintenance yourself.
 
 A call made while another pass is in flight waits for it to finish, and `stop()` waits for the call. After `stop()`, it resolves without running.
 

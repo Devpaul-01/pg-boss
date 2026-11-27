@@ -849,7 +849,7 @@ export interface FlowOptions extends ConnectionOptions {
   /**
    * Cancels a blocked job when a job it depends on fails or is cancelled. Defaults to false, which
    * leaves the job blocked.
-   * @see https://pgboss.io/api/flows
+   * @see https://pgboss.io/api/jobs#flow-jobs-options
    */
   cancelOnParentFailure?: boolean;
 }
