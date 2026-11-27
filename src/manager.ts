@@ -2897,6 +2897,39 @@ class Manager extends EventEmitter implements types.EventsMixin {
     })
   }
 
+  // Distributed pass for cancelOnParentFailure (CockroachDB / noMultiMutationCte): lock a batch of
+  // dependencies whose parent has failed or been cancelled, cancel their blocked children per child
+  // queue, then clear the flag on the dependencies. Returns how many it handled so the resolver can
+  // loop until a batch drains.
+  async resolveEndedParentsDistributed (table: string, names: string[]): Promise<number> {
+    const select = plans.selectEndedParentEdges(this.config.schema, table, names, this.config.noSkipLocked)
+
+    return this.ensureTransaction(this.db, async (tx) => {
+      const { rows } = await tx.executeSql(select.text, select.values)
+
+      if (rows.length === 0) {
+        return 0
+      }
+
+      const idsByName = new Map<string, Set<string>>()
+      for (const row of rows) {
+        const ids = idsByName.get(row.child_name) || new Set<string>()
+        ids.add(row.child_id)
+        idsByName.set(row.child_name, ids)
+      }
+
+      const cancelSql = plans.cancelBlockedChildren(this.config.schema)
+
+      for (const [name, ids] of idsByName) {
+        await tx.executeSql(cancelSql, [name, [...ids]])
+      }
+
+      await tx.executeSql(plans.clearCancelOnFailure(this.config.schema), [JSON.stringify(rows)])
+
+      return rows.length
+    })
+  }
+
   private async expireJobsDistributed (table: string, select: plans.SqlQuery, outputData: any): Promise<number> {
     return this.ensureTransaction(this.db, async (tx) => {
       const { rows: jobs } = await tx.executeSql(select.text, [])

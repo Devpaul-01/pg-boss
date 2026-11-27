@@ -174,10 +174,33 @@ class Navigator extends EventEmitter implements types.EventsMixin {
             this.emit(events.flow, { table, resolved })
           }
         } while (resolved >= plans.FLOW_BATCH_SIZE && ++batches < MAX_BATCHES_PER_PASS && !this.#stopping)
+
+        batches = 0
+
+        do {
+          if (this.#stopping) return total
+
+          resolved = this.#config.noMultiMutationCte
+            ? await this.#manager.resolveEndedParentsDistributed(table, chunk)
+            : await this.#resolveEndedStandard(table, chunk)
+
+          total += resolved
+
+          if (resolved > 0) {
+            this.emit(events.flow, { table, resolved })
+          }
+          // A cancelled child can be the parent of the next one, so repeat until a batch finds nothing.
+        } while (resolved > 0 && ++batches < MAX_BATCHES_PER_PASS && !this.#stopping)
       }
     }
 
     return total
+  }
+
+  async #resolveEndedStandard (table: string, names: string[]): Promise<number> {
+    const query = plans.resolveEndedParents(this.#config.schema, table, names)
+    const { rows } = await this.#db.executeSql(query.text, query.values)
+    return Number(rows[0]?.resolved ?? 0)
   }
 
   async #resolveStandard (table: string, names: string[]): Promise<number> {

@@ -3988,6 +3988,106 @@ export function resolveFlowJobs (schema: string, table: string, names: string[])
   }
 }
 
+// Dependencies that ask for the child to be cancelled, whose parent has failed or been cancelled.
+// The caller clears the flag on each one it handles, which makes the pass act on a dependency once.
+// $1 is the chunk of parent queue names.
+function endedParentEdges (schema: string, table: string, noSkipLocked?: boolean): string {
+  return `
+      SELECT d.child_name, d.child_id, d.parent_name, d.parent_id
+      FROM ${schema}.job_dependency d
+      JOIN ${schema}.${table} p ON p.name = d.parent_name
+        AND p.id = d.parent_id
+      WHERE d.cancel_on_failure
+        AND d.parent_name = ANY($1::text[])
+        AND p.state IN ('${JOB_STATES.failed}', '${JOB_STATES.cancelled}')
+      ORDER BY d.parent_name, d.parent_id, d.child_name, d.child_id
+      LIMIT ${FLOW_BATCH_SIZE}
+      FOR UPDATE OF d${noSkipLocked ? '' : ' SKIP LOCKED'}`
+}
+
+// Standard (multi-mutation CTE) pass for the flow option cancelOnParentFailure. Locks a batch of
+// dependencies whose parent has failed or been cancelled, cancels each child that is still blocked
+// and queued, and clears the flag on the dependencies it handled. A cancelled child stays blocked.
+// When it is resumed, it waits for its parents again. Returns the number of dependencies handled
+// so the caller can loop until a batch drains.
+export function resolveEndedParents (schema: string, table: string, names: string[]): SqlQuery {
+  return {
+    text: `
+    WITH ended AS (${endedParentEdges(schema, table)}
+    ),
+    locked_children AS (
+      SELECT j.name, j.id
+      FROM ${schema}.job j
+      JOIN (SELECT DISTINCT child_name, child_id FROM ended) e ON j.name = e.child_name
+        AND j.id = e.child_id
+      WHERE j.blocked
+        AND j.state < '${JOB_STATES.completed}'
+      ORDER BY j.name, j.id
+      FOR UPDATE OF j
+    ),
+    cancelled AS (
+      UPDATE ${schema}.job j
+      SET state = '${JOB_STATES.cancelled}',
+        completed_on = ${schema}.job_now()
+      FROM locked_children lc
+      WHERE j.name = lc.name
+        AND j.id = lc.id
+      RETURNING 1
+    ),
+    cleared AS (
+      UPDATE ${schema}.job_dependency d
+      SET cancel_on_failure = false
+      FROM ended e
+      WHERE d.child_name = e.child_name
+        AND d.child_id = e.child_id
+        AND d.parent_name = e.parent_name
+        AND d.parent_id = e.parent_id
+      RETURNING 1
+    )
+    SELECT COUNT(*)::int AS resolved FROM cleared
+  `,
+    values: [names]
+  }
+}
+
+// Distributed (CockroachDB / noMultiMutationCte) form of resolveEndedParents. Locks the batch
+// without mutating, so the caller can run cancelBlockedChildren() and clearCancelOnFailure() as
+// single mutations in one transaction.
+export function selectEndedParentEdges (schema: string, table: string, names: string[], noSkipLocked?: boolean): SqlQuery {
+  return {
+    text: endedParentEdges(schema, table, noSkipLocked),
+    values: [names]
+  }
+}
+
+// Distributed flow pass: cancel the blocked, queued children among the given ids of one queue (single
+// mutation). $1 is the child queue name, $2 the list of child ids.
+export function cancelBlockedChildren (schema: string): string {
+  return `
+    UPDATE ${schema}.job
+    SET state = '${JOB_STATES.cancelled}',
+      completed_on = ${schema}.job_now()
+    WHERE name = $1
+      AND id = ANY($2::uuid[])
+      AND blocked
+      AND state < '${JOB_STATES.completed}'
+  `
+}
+
+// Distributed flow pass: clear the flag on the dependencies it handled (single mutation). $1 is a
+// JSON array of { child_name, child_id, parent_name, parent_id }.
+export function clearCancelOnFailure (schema: string): string {
+  return `
+    UPDATE ${schema}.job_dependency d
+    SET cancel_on_failure = false
+    FROM json_to_recordset($1::text::json) AS x (child_name text, child_id uuid, parent_name text, parent_id uuid)
+    WHERE d.child_name = x.child_name
+      AND d.child_id = x.child_id
+      AND d.parent_name = x.parent_name
+      AND d.parent_id = x.parent_id
+  `
+}
+
 // Distributed flow audit (CockroachDB / noMultiMutationCte). Locks a batch of completed blocking
 // parents without mutating, so the caller can run the single-mutation decrementDependents() and
 // clearBlocking() separately within one transaction. $1 is the chunk of queue names; SKIP LOCKED
